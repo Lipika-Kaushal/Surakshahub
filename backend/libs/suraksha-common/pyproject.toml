@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "suraksha-common"
+version = "1.0.0"
+description = "Shared cross-cutting library for SurakshaHub services (config, auth, errors, logging, events, http)."
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.165.0",
+  "pydantic==2.13.5",
+  "pydantic-settings==2.16.3",
+  "SQLAlchemy==2.1.9",
+  "PyJWT==2.15.0",
+  "httpx==0.29.0",
+  "pika==1.5.0",
+]
+
+[tool.setuptools]
+packages = ["suraksha_common"]
+
+[tool.setuptools.package-data]
+suraksha_common = ["py.typed"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+
+[tool.coverage.report]
+# RabbitMQEventBus is exercised by the docker-compose integration suite, not unit tests.
+fail_under = 75

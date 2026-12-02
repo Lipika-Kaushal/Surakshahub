@@ -1,0 +1,229 @@
+# SurakshaHub CI/CD — every mandatory stage must pass before the next runs (job `needs:`).
+# Stage order (docs/harness-engineering.md §CI/CD):
+#  1 checkout · 2 install · 3 lint/format · 4 static analysis/type check · 5 unit tests
+#  6 integration + API contract tests · 7 Snyk + secret scanning · 8 docker build
+#  9 container scan · 10 deploy (development → testing → production with manual approval)
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "22"
+
+jobs:
+  guardrails:
+    name: Guardrails (architecture, contracts, hooks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}", cache: pip }
+      - name: Install tooling + shared lib
+        run: |
+          pip install -r backend/requirements-dev.txt -e backend/libs/suraksha-common
+          for s in backend/services/*/; do pip install -r "$s/requirements.txt"; done
+      - run: ruff check scripts tests .claude/hooks && ruff format --check scripts tests .claude/hooks
+      - run: python scripts/check_architecture.py
+      - run: python scripts/export_contracts.py --check
+      - run: python scripts/test_hooks.py
+
+  shared-lib:
+    name: suraksha-common (lint, types, tests)
+    needs: guardrails
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend/libs/suraksha-common } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}", cache: pip }
+      - run: pip install -r ../../requirements-dev.txt -e .
+      - run: ruff check . && ruff format --check .
+      - run: mypy suraksha_common
+      - run: pytest -q --cov=suraksha_common
+
+  backend:
+    name: ${{ matrix.service }} (lint, types, unit, API, contract)
+    needs: shared-lib
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, auth-service, customer-service, catalog-service,
+                  premium-calculation-service, policy-service, payment-service,
+                  notification-service, admin-service, assistant-service]
+    defaults: { run: { working-directory: "backend/services/${{ matrix.service }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}", cache: pip }
+      - name: Install
+        run: pip install -r ../../requirements-dev.txt ../../libs/suraksha-common -r requirements.txt
+      - name: Lint + format
+        run: ruff check . && ruff format --check .
+      - name: Static analysis / type check
+        run: mypy app
+      - name: Unit + API + contract tests (coverage >= 80%)
+        run: pytest -q --junitxml=junit.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "junit-${{ matrix.service }}", path: "backend/services/${{ matrix.service }}/junit.xml" }
+
+  frontend:
+    name: frontend (lint, types, tests, build)
+    needs: guardrails
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
+
+  security:
+    name: Security scanning (secrets, Snyk SCA, Snyk Code SAST, Snyk IaC)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Secret scanning (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
+            detect --source /repo --config /repo/.gitleaks.toml --redact --exit-code 1
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Install deps so Snyk can resolve trees
+        run: |
+          pip install backend/libs/suraksha-common
+          for s in backend/services/*/; do pip install -r "$s/requirements.txt"; done
+          (cd frontend && npm ci --no-audit --no-fund)
+      - uses: snyk/actions/setup@master
+      - name: Snyk Open Source (dependency vulnerabilities)
+        env: { SNYK_TOKEN: "${{ secrets.SNYK_TOKEN }}" }
+        run: snyk test --all-projects --severity-threshold=high --policy-path=.snyk
+      - name: Snyk Code (SAST)
+        env: { SNYK_TOKEN: "${{ secrets.SNYK_TOKEN }}" }
+        run: snyk code test --severity-threshold=high
+      - name: Snyk IaC (Dockerfiles, compose)
+        env: { SNYK_TOKEN: "${{ secrets.SNYK_TOKEN }}" }
+        run: snyk iac test infra/ --severity-threshold=high
+      - name: Monitor (main only, uploads snapshot to Snyk dashboard)
+        if: github.ref == 'refs/heads/main'
+        env: { SNYK_TOKEN: "${{ secrets.SNYK_TOKEN }}" }
+        run: snyk monitor --all-projects
+
+  images:
+    name: Build + scan image ${{ matrix.image }}
+    needs: security
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api-gateway, auth-service, customer-service, catalog-service,
+                premium-calculation-service, policy-service, payment-service,
+                notification-service, admin-service, assistant-service, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker build
+        run: |
+          if [ "${{ matrix.image }}" = "frontend" ]; then
+            docker build -t surakshahub/frontend:${{ github.sha }} frontend
+          else
+            docker build -f backend/services/${{ matrix.image }}/Dockerfile \
+              -t surakshahub/${{ matrix.image }}:${{ github.sha }} backend
+          fi
+      - uses: snyk/actions/setup@master
+      - name: Container image scan (Snyk Container)
+        env: { SNYK_TOKEN: "${{ secrets.SNYK_TOKEN }}" }
+        run: |
+          snyk container test surakshahub/${{ matrix.image }}:${{ github.sha }} \
+            --severity-threshold=high --exclude-app-vulns
+      - name: Push to GHCR (main/develop only)
+        if: github.event_name == 'push'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          ref="ghcr.io/${{ github.repository_owner }}/surakshahub-${{ matrix.image }}:${{ github.sha }}"
+          docker tag surakshahub/${{ matrix.image }}:${{ github.sha }} "$(echo "$ref" | tr '[:upper:]' '[:lower:]')"
+          docker push "$(echo "$ref" | tr '[:upper:]' '[:lower:]')"
+
+  integration:
+    name: Integration + E2E (docker compose, Postgres, RabbitMQ)
+    needs: images
+    runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
+      POSTGRES_PASSWORD: ci-postgres-password
+      SERVICE_DB_PASSWORD: ci-service-password
+      RABBITMQ_DEFAULT_USER: surakshahub
+      RABBITMQ_DEFAULT_PASS: ci-rabbit-password
+      ADMIN_BOOTSTRAP_EMAIL: admin@ci.example.com
+      ADMIN_BOOTSTRAP_PASSWORD: CiAdmin12345
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack
+        run: |
+          test -n "$JWT_SECRET" || { echo "CI_JWT_SECRET secret missing"; exit 1; }
+          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ env.PYTHON_VERSION }}" }
+      - run: pip install pytest==9.1.1 httpx==0.29.0
+      - name: E2E tests (CLIENT + ADMIN workflows, security checks, events)
+        run: E2E_BASE_URL=http://localhost:8080 pytest tests/e2e -q
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml logs --no-color --tail=200
+      - if: always()
+        run: docker compose -f infra/docker-compose.yml down -v
+
+  deploy-development:
+    name: Deploy → development
+    needs: integration
+    if: github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: development
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/deploy.sh development "${{ github.sha }}"
+        env: { DEPLOY_TOKEN: "${{ secrets.DEPLOY_TOKEN }}" }
+
+  deploy-testing:
+    name: Deploy → testing
+    needs: deploy-development
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: testing
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/deploy.sh testing "${{ github.sha }}"
+        env: { DEPLOY_TOKEN: "${{ secrets.DEPLOY_TOKEN }}" }
+
+  deploy-production:
+    name: Deploy → production (requires manual approval)
+    needs: deploy-testing
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the `production` environment in GitHub settings.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/deploy.sh production "${{ github.sha }}"
+        env: { DEPLOY_TOKEN: "${{ secrets.DEPLOY_TOKEN }}" }

@@ -1,0 +1,21 @@
+# Tool configuration for policy-service. Runtime deps: requirements.txt (+ backend/libs/suraksha-common).
+[project]
+name = "policy-service"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q --cov=app --cov-report=term-missing:skip-covered"
+
+[tool.coverage.report]
+fail_under = 80
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+plugins = ["pydantic.mypy"]

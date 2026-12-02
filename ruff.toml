@@ -1,0 +1,8 @@
+# Root config for repo tooling (scripts/, tests/e2e, .claude/hooks). Backend code uses backend/ruff.toml.
+extend = "backend/ruff.toml"
+extend-exclude = ["backend", "frontend"]
+
+[lint.per-file-ignores]
+"scripts/**" = ["T201", "S603", "S607", "PLR0912", "PLR0915"]
+".claude/hooks/**" = ["T201", "S603", "S607"]
+"tests/**" = ["S101", "S105", "S106", "PLC0415", "PLR2004"]

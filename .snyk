@@ -1,0 +1,5 @@
+# Snyk policy file. Ignores require: a reason, an expiry date, and human approval in the PR.
+# Agents must never add entries here (see CLAUDE.md and .claude/hooks/guard_bash.py).
+version: v1.25.0
+ignore: {}
+patch: {}

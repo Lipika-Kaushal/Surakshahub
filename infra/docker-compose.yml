@@ -1,0 +1,159 @@
+# Local / development stack.  Usage (from repo root):
+#   cp .env.example .env   # then edit secrets
+#   docker compose -f infra/docker-compose.yml --env-file .env up --build
+name: surakshahub
+
+x-service-env: &service-env
+  ENVIRONMENT: development
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  EVENT_BUS: rabbitmq
+  RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
+  LOG_LEVEL: INFO
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  networks: [backend]
+
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      SERVICE_DB_PASSWORD: ${SERVICE_DB_PASSWORD:?set SERVICE_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    networks: [backend]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set RABBITMQ_DEFAULT_PASS}
+    ports: ["127.0.0.1:15673:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 20
+    networks: [backend]
+
+  auth-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/auth-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://auth_svc:${SERVICE_DB_PASSWORD}@postgres:5432/auth_db
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
+      DEMO_BOOTSTRAP_EMAIL: demo@surakshahub.example.com
+      DEMO_BOOTSTRAP_PASSWORD: DemoUser123
+
+  customer-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/customer-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://customer_svc:${SERVICE_DB_PASSWORD}@postgres:5432/customer_db
+
+  catalog-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/catalog-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://catalog_svc:${SERVICE_DB_PASSWORD}@postgres:5432/catalog_db
+      SEED_DEMO_PRODUCTS: "true"
+
+  premium-calculation-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/premium-calculation-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://calc_svc:${SERVICE_DB_PASSWORD}@postgres:5432/calc_db
+
+  policy-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/policy-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://policy_svc:${SERVICE_DB_PASSWORD}@postgres:5432/policy_db
+
+  payment-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/payment-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://payment_svc:${SERVICE_DB_PASSWORD}@postgres:5432/payment_db
+      PAYMENT_ALLOW_SIMULATED_FAILURE: "true"
+
+  notification-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/notification-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://notification_svc:${SERVICE_DB_PASSWORD}@postgres:5432/notification_db
+
+  admin-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/admin-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://admin_svc:${SERVICE_DB_PASSWORD}@postgres:5432/admin_db
+
+  assistant-service:
+    <<: *service
+    build: { context: ../backend, dockerfile: services/assistant-service/Dockerfile }
+    environment:
+      <<: *service-env
+      DATABASE_URL: postgresql+psycopg://assistant_svc:${SERVICE_DB_PASSWORD}@postgres:5432/assistant_db
+      # Without a key, run in extractive mode (clauses only, no LLM).
+      LLM_PROVIDER: ${ASSISTANT_LLM_PROVIDER:-extractive}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      EMBEDDING_PROVIDER: ${ASSISTANT_EMBEDDING_PROVIDER:-hashing}
+      VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+
+  api-gateway:
+    restart: unless-stopped
+    build: { context: ../backend, dockerfile: services/api-gateway/Dockerfile }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ENVIRONMENT: development
+      JWT_SECRET: ${JWT_SECRET}
+      EVENT_BUS: memory
+      CORS_ORIGINS: '["http://localhost:5173","http://localhost:8081"]'
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    depends_on: [auth-service, customer-service, catalog-service, premium-calculation-service,
+                 policy-service, payment-service, notification-service, admin-service,
+                 assistant-service]
+    networks: [backend, edge]
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_API_BASE_URL: "http://localhost:${API_PORT:-8080}"
+        VITE_SHOW_DEMO_CREDENTIALS: "true"
+    environment: { API_ORIGIN: "http://localhost:${API_PORT:-8080}" }
+    ports: ["127.0.0.1:8081:8081"]
+    depends_on: [api-gateway]
+    networks: [edge]
+
+networks:
+  backend: { internal: false }
+  edge: {}
+
+volumes:
+  pgdata: {}

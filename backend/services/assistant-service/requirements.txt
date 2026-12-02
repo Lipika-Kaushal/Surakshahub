@@ -1,0 +1,4 @@
+# Runtime deps (suraksha-common installed separately from backend/libs)
+uvicorn[standard]==0.54.0
+psycopg[binary]==3.3.9
+anthropic==2.15.0

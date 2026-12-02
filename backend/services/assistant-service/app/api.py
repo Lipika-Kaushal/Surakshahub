@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Path, Query, Request
+from sqlalchemy.orm import Session
+
+from app.schemas import (
+    ID_PATTERN,
+    AskIn,
+    AskOut,
+    ClauseOut,
+    ConsistencyIn,
+    ConsistencyOut,
+    DocumentIn,
+    DocumentOut,
+    DocumentPage,
+    ReindexOut,
+)
+from app.service import AssistantService
+from suraksha_common.db import get_session
+from suraksha_common.security import Principal, Role, require_roles
+
+router = APIRouter(prefix="/api/v1/assistant", tags=["assistant"])
+admin_only = require_roles(Role.ADMIN)
+
+
+def get_service(request: Request) -> AssistantService:
+    service: AssistantService = request.app.state.assistant_service
+    return service
+
+
+@router.post("/ask", response_model=AskOut)
+def ask(
+    body: AskIn,
+    principal: Principal = Depends(require_roles(Role.CLIENT, Role.ADMIN)),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> AskOut:
+    return svc.ask(session, principal, body)
+
+
+@router.post("/documents", response_model=DocumentOut, status_code=201)
+def upload_document(
+    body: DocumentIn,
+    principal: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> DocumentOut:
+    return svc.upload(session, principal, body)
+
+
+@router.get("/documents", response_model=DocumentPage)
+def list_documents(
+    product_id: str | None = Query(None, pattern=ID_PATTERN),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    _: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> DocumentPage:
+    return svc.list_documents(session, product_id, limit, offset)
+
+
+@router.get("/documents/{document_id}/clauses", response_model=list[ClauseOut])
+def document_clauses(
+    document_id: str = Path(pattern=ID_PATTERN),
+    _: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> list[ClauseOut]:
+    return svc.clauses_of(session, document_id)
+
+
+@router.post("/documents/reindex", response_model=ReindexOut)
+def reindex(
+    _: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> ReindexOut:
+    return svc.reindex(session)
+
+
+@router.post("/consistency-check", response_model=ConsistencyOut)
+def consistency_check(
+    body: ConsistencyIn,
+    _: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> ConsistencyOut:
+    return svc.consistency(session, body)

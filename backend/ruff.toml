@@ -1,0 +1,22 @@
+# Shared ruff config for all backend code (services find it by walking up).
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "N", "SIM", "RUF", "PL", "C4", "PT", "T20"]
+ignore = [
+  "B008",     # FastAPI Depends() in defaults is idiomatic
+  "PLR0913",  # FastAPI endpoints legitimately take many deps
+  "PLR0917",
+  "PLR2004",  # magic values ok in rating tables/tests
+  "RUF012",
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "PLR0913", "S311", "PLC0415"]
+
+[format]
+quote-style = "double"
+
+[lint.isort]
+known-first-party = ["suraksha_common", "app"]

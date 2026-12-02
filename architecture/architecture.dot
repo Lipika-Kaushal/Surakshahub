@@ -1,0 +1,92 @@
+digraph SurakshaHub {
+  graph [rankdir=TB, fontname="Helvetica", fontsize=22, labelloc=t, pad=0.4, nodesep=0.35, ranksep=0.7, bgcolor="white",
+         label=<<B>SurakshaHub — Insurance Microservices Architecture</B><BR/><FONT POINT-SIZE="13">React SPA (CLIENT + ADMIN) · API Gateway · 9 domain services · DB-per-service · RabbitMQ events · GitHub Actions + Snyk</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12, penwidth=1.2];
+  edge  [fontname="Helvetica", fontsize=10, color="#555555"];
+
+  subgraph cluster_users { label="Users"; style="rounded,dashed"; color="#999999"; fontsize=13;
+    client_user [label="Customer\n(role: CLIENT)", shape=ellipse, fillcolor="#E8F1FF"];
+    admin_user  [label="Insurer staff\n(role: ADMIN)", shape=ellipse, fillcolor="#FFF1E0"];
+  }
+
+  subgraph cluster_fe { label="Frontend — React 19 + TypeScript + Vite (single SPA, role-routed)"; style="rounded,filled"; fillcolor="#F4F7FB"; color="#4A78C2"; fontsize=13;
+    fe_client [label=<<B>CLIENT module</B><BR/><FONT POINT-SIZE="10">register · login · browse plans<BR/>premium calculator · buy · pay<BR/>my policies · notifications · profile</FONT>>, fillcolor="#DCE9FF"];
+    fe_admin  [label=<<B>ADMIN module</B><BR/><FONT POINT-SIZE="10">login · manage products/plans<BR/>view all policies · customers<BR/>dashboard KPIs · audit log</FONT>>, fillcolor="#FFE6C7"];
+    fe_shared [label=<<B>shared/</B><BR/><FONT POINT-SIZE="10">api client · AuthContext · RoleGuard<BR/>typed contracts · UI kit</FONT>>, fillcolor="#EEEEEE"];
+  }
+
+  gateway [label=<<B>api-gateway :8080</B><BR/><FONT POINT-SIZE="10">single entry · JWT verify · role pre-check<BR/>rate limit · CORS · correlation-id · routing</FONT>>, fillcolor="#2F4B7C", fontcolor="white", width=4.5];
+
+  subgraph cluster_svcs { label="Backend domain services — Python 3.12 · FastAPI · SQLAlchemy 2 · Pydantic v2 (each with /health, /ready, Dockerfile, tests, spec)"; style="rounded,filled"; fillcolor="#FAFAFA"; color="#2F4B7C"; fontsize=13;
+    auth     [label=<<B>auth-service :8001</B><BR/><FONT POINT-SIZE="10">register · login · refresh<BR/>JWT (HS256) · bcrypt · roles</FONT>>, fillcolor="#D6EAF8"];
+    customer [label=<<B>customer-service :8002</B><BR/><FONT POINT-SIZE="10">profile · KYC-lite · nominees</FONT>>, fillcolor="#D6EAF8"];
+    catalog  [label=<<B>catalog-service :8003</B><BR/><FONT POINT-SIZE="10">insurance products &amp; plans<BR/>CLIENT read · ADMIN CRUD</FONT>>, fillcolor="#D5F5E3"];
+    calc     [label=<<B>premium-calculation-service :8004</B><BR/><FONT POINT-SIZE="10">rating engine (age, cover, term,<BR/>smoker, riders) · quotes</FONT>>, fillcolor="#D5F5E3"];
+    policy   [label=<<B>policy-service :8005</B><BR/><FONT POINT-SIZE="10">purchased policies lifecycle<BR/>PENDING_PAYMENT→ACTIVE→CANCELLED</FONT>>, fillcolor="#D5F5E3"];
+    payment  [label=<<B>payment-service :8006</B><BR/><FONT POINT-SIZE="10">premium payments (mock PG)<BR/>idempotency keys</FONT>>, fillcolor="#FCF3CF"];
+    notif    [label=<<B>notification-service :8007</B><BR/><FONT POINT-SIZE="10">event consumer · email/SMS (mock)<BR/>in-app inbox</FONT>>, fillcolor="#FCF3CF"];
+    adminsvc [label=<<B>admin-service :8008</B><BR/><FONT POINT-SIZE="10">ADMIN only · dashboard KPIs<BR/>audit log (event-sourced read model)</FONT>>, fillcolor="#FDEBD0"];
+    assistant [label=<<B>assistant-service :8009</B><BR/><FONT POINT-SIZE="10">policy-document RAG (ADR-0002)<BR/>clauses · cited answers · no prices</FONT>>, fillcolor="#E8DAEF"];
+  }
+
+  mq [label=<<B>RabbitMQ</B><BR/><FONT POINT-SIZE="10">topic exchange: surakshahub.events</FONT>>, shape=cylinder, fillcolor="#F9E79F"];
+
+  subgraph cluster_db { label="PostgreSQL 16 — one database per service (no cross-service joins)"; style="rounded,filled"; fillcolor="#F2F3F4"; color="#7F8C8D"; fontsize=13; rank=same;
+    db_auth [label="auth_db\nusers, refresh_tokens", shape=cylinder, fillcolor="#EBF5FB"];
+    db_cust [label="customer_db\nprofiles, nominees", shape=cylinder, fillcolor="#EBF5FB"];
+    db_cat  [label="catalog_db\nproducts, plans", shape=cylinder, fillcolor="#E9F7EF"];
+    db_calc [label="calc_db\nquotes", shape=cylinder, fillcolor="#E9F7EF"];
+    db_pol  [label="policy_db\npolicies", shape=cylinder, fillcolor="#E9F7EF"];
+    db_pay  [label="payment_db\npayments", shape=cylinder, fillcolor="#FEF9E7"];
+    db_not  [label="notification_db\nnotifications", shape=cylinder, fillcolor="#FEF9E7"];
+    db_adm  [label="admin_db\naudit_events", shape=cylinder, fillcolor="#FEF5E7"];
+    db_ast  [label="assistant_db\ndocuments, clauses", shape=cylinder, fillcolor="#F4ECF7"];
+  }
+
+  subgraph cluster_harness { label="Harness · CI/CD · Security"; style="rounded,filled"; fillcolor="#FDEDEC"; color="#C0392B"; fontsize=13;
+    ci [label=<<B>GitHub Actions</B><BR/><FONT POINT-SIZE="10">checkout → install → ruff/eslint → mypy/tsc<BR/>pytest unit → integration + contract → Snyk (deps, code SAST)<BR/>gitleaks secrets → docker build → Snyk container<BR/>→ deploy dev → test → prod (manual approval)</FONT>>, fillcolor="#FADBD8"];
+    obs [label=<<B>Observability</B><BR/><FONT POINT-SIZE="10">JSON logs + X-Correlation-ID<BR/>/health /ready · retries · circuit breaker</FONT>>, fillcolor="#FADBD8"];
+  }
+
+  client_user -> fe_client; admin_user -> fe_admin;
+  fe_client -> fe_shared [style=dotted, arrowhead=none]; fe_admin -> fe_shared [style=dotted, arrowhead=none];
+  fe_shared -> gateway [label="HTTPS /api/v1/*\nBearer JWT", penwidth=2, color="#2F4B7C"];
+
+  gateway -> auth; gateway -> customer; gateway -> catalog; gateway -> calc;
+  gateway -> policy; gateway -> payment; gateway -> notif; gateway -> adminsvc; gateway -> assistant;
+
+  policy -> catalog [label="sync REST\nGET plan", color="#1E8449", fontcolor="#1E8449"];
+  policy -> calc    [label="sync REST\nauthoritative premium", color="#1E8449", fontcolor="#1E8449"];
+  calc   -> catalog [label="sync REST\nrating factors", color="#1E8449", fontcolor="#1E8449"];
+  payment -> policy [label="sync REST\nverify amount", color="#1E8449", fontcolor="#1E8449"];
+
+  auth    -> mq [label="user.registered", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  payment -> mq [label="payment.completed\npayment.failed", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  policy  -> mq [label="pub: policy.created, policy.issued, policy.cancelled\nsub: payment.completed, payment.failed", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  assistant -> catalog [label="sync REST\nGET plan", color="#1E8449", fontcolor="#1E8449"];
+  assistant -> policy  [label="sync REST\nGET own policy", color="#1E8449", fontcolor="#1E8449"];
+  assistant -> calc    [label="sync REST\nPOST quote", color="#1E8449", fontcolor="#1E8449"];
+  llm [label=<<B>Anthropic API</B><BR/><FONT POINT-SIZE="10">Claude (answers)<BR/>+ optional Voyage embeddings</FONT>>, shape=component, style="filled", fillcolor="#F5EEF8"];
+  assistant -> llm [label="HTTPS", style=dotted, color="#7D3C98", fontcolor="#7D3C98"];
+  catalog -> mq [label="catalog.plan.changed", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  mq -> policy   [style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  mq -> customer [label="user.registered", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  mq -> notif    [label="all events", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  mq -> assistant [label="catalog.plan.changed", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+  mq -> adminsvc [label="all events", style=dashed, color="#B7950B", fontcolor="#9A7D0A"];
+
+  auth -> db_auth; customer -> db_cust; catalog -> db_cat; calc -> db_calc;
+  policy -> db_pol; payment -> db_pay; notif -> db_not; adminsvc -> db_adm; assistant -> db_ast;
+
+  db_adm -> ci [style=invis]; db_pay -> obs [style=invis];
+
+  legend [shape=plaintext, fillcolor=white, style="", label=<
+   <TABLE BORDER="1" CELLBORDER="0" CELLSPACING="2" CELLPADDING="3" COLOR="#999999">
+   <TR><TD COLSPAN="2"><B>Legend</B></TD></TR>
+   <TR><TD><FONT COLOR="#2F4B7C">━━━</FONT></TD><TD ALIGN="LEFT">client → gateway (HTTPS)</TD></TR>
+   <TR><TD><FONT COLOR="#1E8449">━━━</FONT></TD><TD ALIGN="LEFT">sync service-to-service REST (service JWT)</TD></TR>
+   <TR><TD><FONT COLOR="#B7950B">- - -</FONT></TD><TD ALIGN="LEFT">async domain event (RabbitMQ)</TD></TR>
+   <TR><TD><FONT COLOR="#555555">━━━</FONT></TD><TD ALIGN="LEFT">owns database (exclusive)</TD></TR>
+   </TABLE>>];
+  db_not -> legend [style=invis];
+}

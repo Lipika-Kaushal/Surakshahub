@@ -1,0 +1,15 @@
+title = "SurakshaHub gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secrets: placeholders and test-only fixtures"
+paths = [
+  '''\.env\.example$''',
+  '''package-lock\.json$''',
+]
+regexes = [
+  '''change-me''',
+  '''test-secret-that-is-long-enough-for-hs256-0123456789''',
+]
