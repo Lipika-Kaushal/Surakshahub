@@ -38,8 +38,9 @@ context engineering and harness engineering for AI-assisted development.
 ```bash
 # Full stack (needs Docker)
 cp .env.example .env              # set real secrets
-make up                           # Postgres + RabbitMQ + 9 services + frontend
-open http://localhost:8081        # SPA;  API at http://localhost:8080
+make up                           # Postgres + RabbitMQ + 10 services + frontend
+open http://localhost:8083        # Docker Compose SPA; API at http://localhost:8082 by default
+cd frontend; npm run dev          # Vite development SPA at http://localhost:8081
 make e2e
 
 # Without Docker
@@ -55,3 +56,16 @@ The local development stack also creates a demo CLIENT account: `demo@surakshahu
 These demo credentials are displayed on the login page and are not seeded outside development.
 The client journey includes plan search and filtering, quote calculation, a guided application, simulated checkout, and policy management. Policy records link to a 30-page printable specimen for UI demonstration only; it is fictional and not an insurance contract.
 Demo payments are simulated; no card data is collected.
+
+### Azure Blob policy-document sync
+The assistant can import text-based policy PDFs from the `surakshahub-docs` Azure Blob container into its
+document index. In the Azure Portal, open your Storage account → **Security + networking** → **Access keys**
+and copy a connection string into `AZURE_STORAGE_CONNECTION_STRING` in the ignored local `.env` file; never
+paste this secret into source control or chat.
+the example defaults `AZURE_STORAGE_CONTAINER` to `surakshahub-docs`. Recreate the assistant service to load
+new environment values (`docker compose -f infra/docker-compose.yml --env-file .env up -d --build assistant-service`).
+In Azure Portal, set blob metadata `product_id` to the matching catalog product ID for each policy PDF;
+`title` and ISO-8601 `effective_from` are optional. Then sign in as ADMIN, open **Assistant**, and select
+**Sync from Azure Blob**. Unmapped PDFs and non-PDF files are reported as skipped. Scanned/image-only PDFs
+need OCR before sync; this importer only extracts embedded PDF text. The local app can reach Azure directly,
+so deploying the whole project to Azure is not required.

@@ -135,8 +135,14 @@ class FakeCatalog:
             TERM: product(TERM, "Suraksha Term Plus"),
         }
 
+        self.list_calls = 0
+
     def get_product(self, product_id: str) -> dict[str, Any] | None:
         return self.products.get(product_id)
+
+    def list_products(self) -> list[dict[str, Any]]:
+        self.list_calls += 1
+        return [p for p in self.products.values() if p["is_active"]]
 
 
 class FakePolicies:

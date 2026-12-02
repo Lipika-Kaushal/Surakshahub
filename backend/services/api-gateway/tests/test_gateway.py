@@ -45,6 +45,13 @@ def test_gw_01_forwards_only_allowed_headers(client: TestClient, upstream: Upstr
     assert r.headers["X-Correlation-ID"] == "cid-1"
 
 
+def test_gw_01_routes_assistant_ask(client: TestClient, upstream: Upstream) -> None:
+    r = client.post("/api/v1/assistant/ask", json={"question": "What is covered?"})
+
+    assert r.status_code == 200
+    assert r.json() == {"host": "assistant-service", "path": "/api/v1/assistant/ask"}
+
+
 def test_gw_01_unknown_prefix(client: TestClient) -> None:
     r = client.get("/api/v1/claims/1")
     assert r.status_code == 404

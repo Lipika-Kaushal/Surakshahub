@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -15,6 +16,7 @@ from tests.conftest import (
     ADMIN_H,
     CLIENT_H,
     OPTIMA,
+    OPTIMA_V1,
     OPTIMA_V2,
     OTHER_H,
     TERM,
@@ -40,8 +42,76 @@ def ask(client: TestClient, question: str, headers: dict[str, str] = CLIENT_H, *
 def test_ast_01_rbac_on_documents(client: TestClient) -> None:
     assert upload(client, headers={}).status_code == 401
     assert upload(client, headers=CLIENT_H).status_code == 403
+    assert client.post(f"{DOCS}/sync-blob-storage", headers={}).status_code == 401
+    assert client.post(f"{DOCS}/sync-blob-storage", headers=CLIENT_H).status_code == 403
     assert client.get(DOCS, headers=CLIENT_H).status_code == 403
     assert client.post(f"{DOCS}/reindex", headers=CLIENT_H).status_code == 403
+
+
+def test_ast_01_blob_sync_reports_missing_storage_configuration(client: TestClient) -> None:
+    response = client.post(f"{DOCS}/sync-blob-storage", headers=ADMIN_H)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "BLOB_STORAGE_NOT_CONFIGURED"
+
+
+def test_ast_01_sync_blob_storage_indexes_policy_pdfs(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import api as assistant_api
+    from app.blob_storage import BlobPolicyDocument, SkippedBlob
+
+    monkeypatch.setattr(
+        assistant_api,
+        "load_policy_documents",
+        lambda _settings, _resolve: (
+            [
+                BlobPolicyDocument(
+                    blob_name="health/optima.pdf",
+                    product_id=OPTIMA,
+                    title="Suraksha Health Optima",
+                    content=OPTIMA_V1,
+                    effective_from=None,
+                )
+            ],
+            [SkippedBlob("architecture/overview.pdf", "missing product_id blob metadata")],
+        ),
+    )
+
+    response = client.post(f"{DOCS}/sync-blob-storage", headers=ADMIN_H)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body["imported"]) == 1
+    assert body["imported"][0]["product_id"] == OPTIMA
+    assert body["imported"][0]["clause_count"] == 8
+    assert body["unchanged_blobs"] == []
+    assert body["skipped_blobs"] == [
+        {
+            "blob_name": "architecture/overview.pdf",
+            "reason": "missing product_id blob metadata",
+        }
+    ]
+
+
+def test_ast_01_blob_sync_resolves_plan_codes_via_catalog_once(
+    client: TestClient, catalog: FakeCatalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app import api as assistant_api
+    from app.blob_storage import BlobPolicyDocument
+
+    def fake_load(_settings: object, resolve: Any) -> tuple[list[BlobPolicyDocument], list[Any]]:
+        product_id = resolve(catalog.products[OPTIMA]["code"].lower())  # case-insensitive
+        assert resolve("NOPE") is None
+        doc = BlobPolicyDocument("optima.md", product_id, "Optima", OPTIMA_V1, None)
+        return [doc], []
+
+    monkeypatch.setattr(assistant_api, "load_policy_documents", fake_load)
+    body = client.post(f"{DOCS}/sync-blob-storage", headers=ADMIN_H).json()
+    assert body["imported"][0]["product_id"] == OPTIMA
+    assert catalog.list_calls == 1
+    again = client.post(f"{DOCS}/sync-blob-storage", headers=ADMIN_H).json()
+    assert again["unchanged_blobs"] == ["optima.md"]
 
 
 def test_ast_01_upload_splits_into_clauses_and_versions(client: TestClient) -> None:

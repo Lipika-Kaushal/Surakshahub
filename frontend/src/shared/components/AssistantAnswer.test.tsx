@@ -52,14 +52,15 @@ describe("AssistantAnswer", () => {
   });
 
   it("shows the support message prominently for NOT_IN_DOCUMENTS", () => {
+    const message = "I couldn't find this in the policy documents. Please contact SurakshaHub support.";
     renderAnswer({
       ...base,
       status: "NOT_IN_DOCUMENTS",
-      answer: "I couldn't find this in the policy documents.",
-      support_message: "Please contact support at 1800-000-000.",
+      answer: message,
+      support_message: message,
     });
-    expect(screen.getByRole("status")).toHaveTextContent("Please contact support at 1800-000-000.");
-    expect(screen.getByText("I couldn't find this in the policy documents.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(message);
+    expect(screen.getAllByText(message)).toHaveLength(1);
   });
 
   it("lists missing details in plain words for NEEDS_DETAILS", () => {

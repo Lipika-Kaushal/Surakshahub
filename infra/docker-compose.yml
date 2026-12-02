@@ -122,6 +122,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       EMBEDDING_PROVIDER: ${ASSISTANT_EMBEDDING_PROVIDER:-hashing}
       VOYAGE_API_KEY: ${VOYAGE_API_KEY:-}
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      AZURE_STORAGE_CONTAINER: ${AZURE_STORAGE_CONTAINER:-surakshahub-docs}
 
   api-gateway:
     restart: unless-stopped
@@ -133,7 +135,7 @@ services:
       ENVIRONMENT: development
       JWT_SECRET: ${JWT_SECRET}
       EVENT_BUS: memory
-      CORS_ORIGINS: '["http://localhost:5173","http://localhost:8081"]'
+      CORS_ORIGINS: '["http://localhost:5173","http://localhost:8081","http://localhost:8083"]'
     ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
     depends_on: [auth-service, customer-service, catalog-service, premium-calculation-service,
                  policy-service, payment-service, notification-service, admin-service,
@@ -147,7 +149,7 @@ services:
         VITE_API_BASE_URL: "http://localhost:${API_PORT:-8080}"
         VITE_SHOW_DEMO_CREDENTIALS: "true"
     environment: { API_ORIGIN: "http://localhost:${API_PORT:-8080}" }
-    ports: ["127.0.0.1:8081:8081"]
+    ports: ["127.0.0.1:${FRONTEND_PORT:-8083}:8081"]
     depends_on: [api-gateway]
     networks: [edge]
 

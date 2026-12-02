@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.chunking import ParsedClause, split_into_clauses
 from app.clients import CatalogClient, PolicyClient, QuoteClient
 from app.config import Settings
-from app.embeddings import Embedder, cosine
+from app.embeddings import Embedder, cosine, normalise_tokens
 from app.llm import (
     AnswerModel,
     ContextClause,
@@ -74,11 +75,20 @@ def _brief(ref: ProductRef) -> ProductBrief:
     return ProductBrief(product_id=ref.product_id, name=ref.name, category=ref.category)
 
 
+_LONG_CLAUSE_TOKENS = 20
+
+
 def embed_text(parsed: ParsedClause | Clause) -> str:
     # The plan name is deliberately left out: scope already restricts which plans are searched,
     # and plan names would otherwise make every title/preamble clause look relevant.
+    # In a long clause the heading is repeated so it is not drowned out by the body: otherwise
+    # "What are the exclusions?" scores below RETRIEVAL_MIN_SCORE against a one-word "Exclusions"
+    # heading over a long bullet list. Short clauses are left as is, so an inherited heading
+    # ("Waiting Periods" over "4.2 Cataract ...") doesn't outweigh their own words.
     header = " ".join(p for p in (parsed.section_ref, parsed.heading) if p)
-    return f"{header}\n{parsed.text}"
+    long_body = len(normalise_tokens(parsed.text)) > _LONG_CLAUSE_TOKENS
+    heading = f"\n{parsed.heading}" if parsed.heading and long_body else ""
+    return f"{header}{heading}\n{parsed.text}"
 
 
 def strip_plan_names(question: str, names: list[str]) -> str:
@@ -136,6 +146,23 @@ class AssistantService:
         ref.is_active = bool(product.get("is_active", False))
         session.flush()
         return ref
+
+    def product_code_resolver(self) -> Callable[[str], str | None]:
+        """Map a plan code (case-insensitive) to its product id. The catalog is asked at most
+        once per resolver, and only when a document actually needs a code looked up."""
+        codes: dict[str, str] | None = None
+
+        def resolve(code: str) -> str | None:
+            nonlocal codes
+            if codes is None:
+                codes = {
+                    str(p.get("code", "")).strip().upper(): str(p["id"])
+                    for p in self.catalog.list_products()
+                    if p.get("id")
+                }
+            return codes.get(code.strip().upper())
+
+        return resolve
 
     def refresh_product(self, session: Session, product_id: str) -> ProductRef | None:
         product = self.catalog.get_product(product_id)

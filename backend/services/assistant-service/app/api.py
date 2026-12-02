@@ -3,10 +3,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Path, Query, Request
 from sqlalchemy.orm import Session
 
+from app.blob_storage import load_policy_documents
 from app.schemas import (
     ID_PATTERN,
     AskIn,
     AskOut,
+    BlobSyncOut,
     ClauseOut,
     ConsistencyIn,
     ConsistencyOut,
@@ -17,6 +19,7 @@ from app.schemas import (
 )
 from app.service import AssistantService
 from suraksha_common.db import get_session
+from suraksha_common.errors import ConflictError
 from suraksha_common.security import Principal, Role, require_roles
 
 router = APIRouter(prefix="/api/v1/assistant", tags=["assistant"])
@@ -46,6 +49,37 @@ def upload_document(
     svc: AssistantService = Depends(get_service),
 ) -> DocumentOut:
     return svc.upload(session, principal, body)
+
+
+@router.post("/documents/sync-blob-storage", response_model=BlobSyncOut)
+def sync_blob_storage(
+    request: Request,
+    principal: Principal = Depends(admin_only),
+    session: Session = Depends(get_session),
+    svc: AssistantService = Depends(get_service),
+) -> BlobSyncOut:
+    settings = request.app.state.settings
+    sources, skipped = load_policy_documents(settings, svc.product_code_resolver())
+    imported: list[DocumentOut] = []
+    unchanged_blobs: list[str] = []
+    for source in sources:
+        body = DocumentIn(
+            product_id=source.product_id,
+            title=source.title,
+            content=source.content,
+            effective_from=source.effective_from,
+        )
+        try:
+            imported.append(svc.upload(session, principal, body))
+        except ConflictError as exc:
+            if exc.code != "DOCUMENT_UNCHANGED":
+                raise
+            unchanged_blobs.append(source.blob_name)
+    return BlobSyncOut(
+        imported=imported,
+        unchanged_blobs=unchanged_blobs,
+        skipped_blobs=[{"blob_name": blob.blob_name, "reason": blob.reason} for blob in skipped],
+    )
 
 
 @router.get("/documents", response_model=DocumentPage)

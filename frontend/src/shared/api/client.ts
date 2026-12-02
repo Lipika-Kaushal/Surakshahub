@@ -1,9 +1,7 @@
 // The ONLY module allowed to call fetch(). See frontend/skill.md → API integration rules.
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080").replace(
-  /\/$/,
-  "",
-);
+const defaultApiBaseUrl = import.meta.env.DEV ? window.location.origin : "http://localhost:8080";
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? defaultApiBaseUrl).replace(/\/$/, "");
 
 export class ApiError extends Error {
   readonly status: number;

@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { assistantApi, catalogApi } from "../../shared/api/endpoints";
-import type { ClauseOut, ConsistencyOut, DocumentOut, ProductOut, ReindexOut } from "../../shared/api/types";
+import type { BlobSyncOut, ClauseOut, ConsistencyOut, DocumentOut, ProductOut, ReindexOut } from "../../shared/api/types";
 import { CitationList } from "../../shared/components/AssistantAnswer";
 import { AssistantHistory } from "../../shared/components/AssistantHistory";
 import { ErrorBanner } from "../../shared/components/ErrorBanner";
@@ -34,6 +34,7 @@ function DocumentsSection({ products }: { products: ProductOut[] }) {
   const [openDoc, setOpenDoc] = useState<string | null>(null);
   const [clauses, setClauses] = useState<Record<string, ClauseOut[]>>({});
   const [reindex, setReindex] = useState<ReindexOut | null>(null);
+  const [blobSync, setBlobSync] = useState<BlobSyncOut | null>(null);
   const documents = useAsync(
     () => (productId ? assistantApi.listDocuments(productId) : Promise.resolve({ items: [] as DocumentOut[], total: 0 })),
     [productId],
@@ -103,18 +104,55 @@ function DocumentsSection({ products }: { products: ProductOut[] }) {
     }
   }
 
+  async function syncBlobStorage() {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const result = await assistantApi.syncBlobStorage();
+      setBlobSync(result);
+      setNotice(
+        `Azure Blob sync complete: indexed ${result.imported.length}, unchanged ${result.unchanged_blobs.length}, skipped ${result.skipped_blobs.length}.`,
+      );
+      documents.reload();
+    } catch (err) {
+      setError(friendlyAssistantError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card" aria-labelledby="docs-heading">
       <div className="section-heading">
         <h2 id="docs-heading">Policy documents</h2>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void runReindex()}>Reindex all</button>
+        <div className="button-row">
+          <button type="button" className="secondary" disabled={busy} onClick={() => void syncBlobStorage()}>
+            {busy ? "Syncing…" : "Sync from Azure Blob"}
+          </button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void runReindex()}>Reindex all</button>
+        </div>
       </div>
+      <p className="muted">
+        Sync imports PDFs whose Azure blob metadata has a matching product_id. Select a product below to view
+        its ID for the Azure metadata.
+      </p>
       {reindex ? (
         <p className="notice success" role="status">
           Reindexed {reindex.clauses_reindexed} clauses with {reindex.embedding_model}.
         </p>
       ) : null}
       {notice ? <p className="notice success" role="status">{notice}</p> : null}
+      {blobSync && blobSync.skipped_blobs.length > 0 ? (
+        <details>
+          <summary>Skipped Azure blobs</summary>
+          <ul>
+            {blobSync.skipped_blobs.map((blob) => (
+              <li key={blob.blob_name}>{blob.blob_name}: {blob.reason}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       <ErrorBanner error={error ?? documents.error} />
       <form onSubmit={(e) => void upload(e)}>
         <div className="form-grid">
@@ -129,6 +167,7 @@ function DocumentsSection({ products }: { products: ProductOut[] }) {
             <input type="file" accept=".txt,.md,text/plain,text/markdown" onChange={loadFile} />
           </label>
         </div>
+        {productId ? <p className="muted">Azure Blob product_id: <code>{productId}</code></p> : null}
         <label>
           Policy wording (plain text or Markdown)
           <textarea className="document-text" required minLength={20} value={content} onChange={(e) => setContent(e.target.value)} />

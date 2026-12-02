@@ -4,7 +4,8 @@
   CLIENT/ADMIN questions only from those clauses with citations, hands pricing to the calculator.
 - **Port:** 8009 · **Database:** assistant_db (this service only)
 - **Dependencies:** sync → catalog (product), policy (caller's policy), premium-calculation (POST quote);
-  consumes `catalog.plan.changed`; external Anthropic API (LLM) and optionally Voyage AI (embeddings)
+  consumes `catalog.plan.changed`; external Anthropic API (LLM), optionally Voyage AI (embeddings), and
+  optional Azure Blob Storage policy-PDF ingestion
 - **Spec (source of truth):** `specs/assistant-service.spec.md` · **Contract:** `contracts/openapi/assistant-service.json`
 - **Decision record:** `docs/decisions/ADR-0002-assistant-service.md`
 

@@ -11,7 +11,17 @@ or embedded here; the caller's own policy is fetched live per request.
 ## Requirements
 ### AST-01 Policy documents — Implemented
 ADMIN `POST /documents {product_id, title, content, effective_from?}` uploads a plan's policy wording as
-plain text/Markdown (PDF upload: **Planned**). The product must exist in catalog (else 404
+plain text/Markdown. `POST /documents/sync-blob-storage` imports policy documents from the configured
+Azure Blob container: text-based PDFs and UTF-8 `.md`/`.markdown`/`.txt` files. Each blob is matched to a
+plan by, in order, `product_id` blob metadata, `product_code` blob metadata, a file name equal to a
+plan code (`HLTH-OPTIMA.md`), or the nearest folder named after a plan code
+(`policy-wordings/HLTH-OPTIMA/v1.0/wording.pdf`), all case-insensitive. PDF text is cleaned before
+splitting: lines repeated on most pages (running headers/footers) and "Page N" lines are dropped, and
+lone bullet characters are joined to their text. Codes are resolved via catalog `GET /products` (same
+approved edge, asked at most once per sync). Optional `title` metadata (else the first Markdown `#`
+heading, else the file name) and ISO-8601 `effective_from` metadata are preserved. Other file types and
+unmatched blobs are reported as skipped with a reason; re-syncing an unchanged blob is reported as
+unchanged. Scanned/image-only PDFs require OCR before import. The product must exist in catalog (else 404
 `PRODUCT_NOT_FOUND`). Each upload is a new immutable **version** (1, 2, …). The text is split into
 clauses at Markdown headings and numbered sections (`4.2 Waiting Periods`, `Section 4.2`, `4.2.1 …`);
 clauses without their own heading inherit the nearest ancestor heading; long clauses are split at
@@ -86,6 +96,7 @@ reindexed. Vector search runs in Python over the scoped clauses; pgvector is **P
 |---|---|---|---|---|---|
 | POST | /api/v1/assistant/ask | C,A | `AskIn` | `AskOut` | 404 `POLICY_NOT_FOUND`/`PRODUCT_NOT_FOUND`, 400 `SCOPE_CONFLICT`/`ASSISTANT_DECLINED`, 503 |
 | POST | /api/v1/assistant/documents | A | `DocumentIn` | 201 `DocumentOut` | 404, 409 `DOCUMENT_UNCHANGED`, 400 |
+| POST | /api/v1/assistant/documents/sync-blob-storage | A | | `BlobSyncOut` | 400 metadata/PDF limits, 502 `BLOB_STORAGE_UNAVAILABLE`, 503 `BLOB_STORAGE_NOT_CONFIGURED` |
 | GET | /api/v1/assistant/documents | A | `?product_id&limit&offset` | `DocumentPage` | |
 | GET | /api/v1/assistant/documents/{id}/clauses | A | | `ClauseOut[]` | 404 `DOCUMENT_NOT_FOUND` |
 | POST | /api/v1/assistant/documents/reindex | A | | `ReindexOut` | 503 |
@@ -97,7 +108,8 @@ Publishes: none · Consumes: `catalog.plan.changed`
 ## Dependencies (sync, ADR-0002)
 catalog `GET /api/v1/catalog/products/{id}` · policy `GET /api/v1/policies/{id}` ·
 premium-calculation `POST /api/v1/quotes` (single attempt, never retried). External: Anthropic API
-(when `LLM_PROVIDER=anthropic`), Voyage AI (when `EMBEDDING_PROVIDER=voyage`).
+(when `LLM_PROVIDER=anthropic`), Voyage AI (when `EMBEDDING_PROVIDER=voyage`), and Azure Blob Storage
+(when syncing policy PDFs).
 
 ## Configuration
 | Env var | Required | Default | Purpose |
@@ -111,5 +123,7 @@ premium-calculation `POST /api/v1/quotes` (single attempt, never retried). Exter
 | LLM_TIMEOUT_SECONDS | no | 60 | per LLM call |
 | EMBEDDING_PROVIDER | no | `hashing` | `hashing` or `voyage` |
 | VOYAGE_API_KEY / VOYAGE_MODEL | when voyage | — / `voyage-3.5` | embeddings |
+| AZURE_STORAGE_CONNECTION_STRING | for blob sync | — | Azure Storage credential (secret; never commit) |
+| AZURE_STORAGE_CONTAINER | no | `surakshahub-docs` | Container holding policy PDFs | when voyage | — / `voyage-3.5` | embeddings |
 | RETRIEVAL_TOP_K / RETRIEVAL_MIN_SCORE | no | 8 / 0.12 | retrieval tuning (min score is provider-specific) |
 | MAX_DOCUMENT_CHARS | no | 400000 | upload limit |

@@ -54,6 +54,17 @@ class DocumentPage(BaseModel):
     total: int
 
 
+class SkippedBlobOut(BaseModel):
+    blob_name: str
+    reason: str
+
+
+class BlobSyncOut(BaseModel):
+    imported: list[DocumentOut]
+    unchanged_blobs: list[str]
+    skipped_blobs: list[SkippedBlobOut]
+
+
 class ClauseOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

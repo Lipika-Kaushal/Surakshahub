@@ -11,6 +11,7 @@ from suraksha_common.http import ServiceClient
 
 class CatalogClient(Protocol):
     def get_product(self, product_id: str) -> dict[str, Any] | None: ...
+    def list_products(self) -> list[dict[str, Any]]: ...
 
 
 class PolicyClient(Protocol):
@@ -27,6 +28,12 @@ class HttpCatalogClient:
 
     def get_product(self, product_id: str) -> dict[str, Any] | None:
         return self._client.get_json(f"/api/v1/catalog/products/{product_id}")
+
+    def list_products(self) -> list[dict[str, Any]]:
+        """Active plans (one page of up to 100; the catalog holds a handful of plans)."""
+        page = self._client.get_json("/api/v1/catalog/products?limit=100") or {}
+        items: list[dict[str, Any]] = page.get("items", [])
+        return items
 
 
 class HttpPolicyClient:

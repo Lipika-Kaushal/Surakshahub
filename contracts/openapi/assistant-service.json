@@ -167,6 +167,38 @@
         "title": "AskScope",
         "type": "object"
       },
+      "BlobSyncOut": {
+        "properties": {
+          "imported": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentOut"
+            },
+            "title": "Imported",
+            "type": "array"
+          },
+          "skipped_blobs": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedBlobOut"
+            },
+            "title": "Skipped Blobs",
+            "type": "array"
+          },
+          "unchanged_blobs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unchanged Blobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "imported",
+          "unchanged_blobs",
+          "skipped_blobs"
+        ],
+        "title": "BlobSyncOut",
+        "type": "object"
+      },
       "Citation": {
         "properties": {
           "clause_id": {
@@ -548,6 +580,24 @@
         "title": "ReindexOut",
         "type": "object"
       },
+      "SkippedBlobOut": {
+        "properties": {
+          "blob_name": {
+            "title": "Blob Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "blob_name",
+          "reason"
+        ],
+        "title": "SkippedBlobOut",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -837,6 +887,32 @@
           }
         ],
         "summary": "Reindex",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/documents/sync-blob-storage": {
+      "post": {
+        "operationId": "sync_blob_storage_api_v1_assistant_documents_sync_blob_storage_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlobSyncOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Sync Blob Storage",
         "tags": [
           "assistant"
         ]

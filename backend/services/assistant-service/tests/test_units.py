@@ -69,6 +69,28 @@ def test_heading_trim_keeps_digits_and_drops_dashes() -> None:
     assert clauses[0].heading == "Benefits 2023"
 
 
+def test_numbered_table_rows_and_dates_are_not_sections() -> None:
+    em = chr(0x2014)
+    text = (
+        "Effective date\n01 December 2026\n"
+        f"Section 1 {em} Plan at a glance\nEntry age\n18 to 65 years\n"
+        f"Section 2 {em} Definitions\n2.1  Hospitalisation\nAdmission for 24 hours.\n"
+        "3 Covered\n3.1 Ambulance up to 3,000.\n"
+        "5 Skipped one\n90 days is not a section\n"
+    )
+    clauses = split_into_clauses(text)
+    assert [(c.section_ref, c.heading) for c in clauses] == [
+        ("", "Preamble"),
+        ("1", "Plan at a glance"),
+        ("2.1", "Hospitalisation"),
+        ("3.1", "Covered"),
+        ("5", "Skipped one"),
+    ]
+    assert "18 to 65 years" in clauses[1].text
+    assert "01 December 2026" in clauses[0].text
+    assert clauses[-1].text.endswith("90 days is not a section")  # 5 starts a section, 90 does not
+
+
 def test_split_untitled_and_long_clauses() -> None:
     assert split_into_clauses("Just text with no headings at all.")[0].label == "Preamble"
     sentence = "This sentence is part of a very long clause body. "
@@ -343,3 +365,24 @@ def test_extractive_model_routes_price_and_unrelated_questions() -> None:
     answered = model.answer("Is cataract covered?", [clause], [], None)
     assert answered.status == "ANSWERED"
     assert answered.parts[0].clause_keys == ["4.2"]
+
+
+def test_short_heading_outweighs_long_bullet_list() -> None:
+    """A one-word heading over a long list must still clear RETRIEVAL_MIN_SCORE."""
+    from app.service import embed_text
+
+    text = (
+        "Section 3 Exclusions\n"
+        "- Pre-existing diseases, unless they cause a life-threatening emergency.\n"
+        "- Travel against medical advice or for the purpose of getting treatment.\n"
+        "- Adventure sports such as skydiving or mountaineering above 4,000 m.\n"
+        "- Loss of cash, jewellery or electronics left unattended.\n"
+        "- Trips to countries under an Indian government travel advisory.\n"
+    )
+    clause = split_into_clauses(text)[-1]
+    assert clause.heading == "Exclusions"
+    emb = HashingEmbedder()
+    score = cosine(
+        emb.embed_query("What are the exclusions?"), emb.embed_documents([embed_text(clause)])[0]
+    )
+    assert score >= Settings(**settings_kwargs("assistant-service")).retrieval_min_score

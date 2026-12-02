@@ -4,6 +4,7 @@ import type {
   AskIn,
   AskOut,
   AuditEventOut,
+  BlobSyncOut,
   ClauseOut,
   ConsistencyIn,
   ConsistencyOut,
@@ -111,6 +112,8 @@ export const adminApi = {
 export const assistantApi = {
   ask: (body: AskIn) => api<AskOut>("/api/v1/assistant/ask", { method: "POST", body }),
   uploadDocument: (body: DocumentIn) => api<DocumentOut>("/api/v1/assistant/documents", { method: "POST", body }),
+  syncBlobStorage: () =>
+    api<BlobSyncOut>("/api/v1/assistant/documents/sync-blob-storage", { method: "POST" }),
   listDocuments: (productId?: string, limit = 50, offset = 0) =>
     api<DocumentPage>("/api/v1/assistant/documents", { query: { product_id: productId, limit, offset } }),
   clauses: (documentId: string) =>

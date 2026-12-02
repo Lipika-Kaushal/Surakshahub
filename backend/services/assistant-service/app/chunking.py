@@ -5,6 +5,9 @@ Accepted input is plain text or Markdown. A new clause starts at:
   * a line that begins with a section number (``4.2 Waiting Periods``, ``Section 4.2 ...``,
     ``4.2.1 Cataract is covered after 24 months.``).
 A short numbered line without a final full stop is a heading; otherwise it is clause text.
+A bare top-level number (no dot, no "Section" word) only starts a section when it continues the
+numbering (1 -> 2 -> 3); a leading zero never does. This keeps PDF table rows and dates such as
+"18 to 65 years" or "01 December 2026" inside the clause text.
 Clauses without their own heading inherit the nearest ancestor heading (4.2.1 -> 4.2 -> 4).
 """
 
@@ -14,7 +17,8 @@ import re
 from dataclasses import dataclass
 
 MAX_CLAUSE_CHARS = 1800
-_HEADING_TRIM = " -:" + chr(0x2013)  # en dash
+_HEADING_TRIM = " -:" + chr(0x2013) + chr(0x2014)  # en dash, em dash
+_TOP_LEVEL_STEP = 2  # a bare number may skip at most one section (1 -> 3)
 _MD_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(?P<rest>.+?)\s*#*\s*$")
 _NUMBERED = re.compile(
     r"^\s*(?:(?:section|clause|article)\s+)?(?P<ref>\d{1,3}(?:\.\d{1,3}){0,4})[.)]?\s+(?P<rest>\S.*)$",
@@ -56,6 +60,26 @@ def _ancestor_heading(ref: str, headings: dict[str, str]) -> str:
     return ""
 
 
+def _top(ref: str) -> int:
+    return int(ref.split(".", 1)[0])
+
+
+def _plausible_ref(ref: str, raw: str, last_top: int) -> bool:
+    """Is this numbered line a real section start, not a table row or a date?"""
+    if any(len(part) > 1 and part.startswith("0") for part in ref.split(".")):
+        return False
+    if "." in ref or re.match(r"^\s*(?:section|clause|article)\b", raw, re.IGNORECASE):
+        return True
+    return last_top < _top(ref) <= last_top + _TOP_LEVEL_STEP
+
+
+def _section_start(raw: str, last_top: int) -> re.Match[str] | None:
+    numbered = _NUMBERED.match(raw)
+    if numbered and _plausible_ref(numbered.group("ref"), raw, last_top):
+        return numbered
+    return None
+
+
 def _split_long(text: str) -> list[str]:
     if len(text) <= MAX_CLAUSE_CHARS:
         return [text]
@@ -88,6 +112,7 @@ def split_into_clauses(content: str) -> list[ParsedClause]:
     headings: dict[str, str] = {}
     blocks: list[tuple[str, str, list[str]]] = []  # (ref, own heading, body lines)
     ref, heading = "", ""
+    last_top = 0
     body: list[str] = []
 
     def flush() -> None:
@@ -96,7 +121,7 @@ def split_into_clauses(content: str) -> list[ParsedClause]:
 
     for raw in content.replace("\r\n", "\n").split("\n"):
         md = _MD_HEADING.match(raw)
-        numbered = None if md else _NUMBERED.match(raw)
+        numbered = None if md else _section_start(raw, last_top)
         if md:
             flush()
             inner = _REF_ONLY.match(md.group("rest").strip())
@@ -106,10 +131,12 @@ def split_into_clauses(content: str) -> list[ParsedClause]:
                 ref, heading = "", md.group("rest").strip()
             if ref and heading:
                 headings[ref] = heading
+            last_top = max(last_top, _top(ref)) if ref else last_top
             body = []
         elif numbered:
             flush()
             ref = numbered.group("ref")
+            last_top = max(last_top, _top(ref))
             rest = numbered.group("rest").strip()
             if _is_heading_text(rest):
                 heading, body = rest.strip(_HEADING_TRIM), []

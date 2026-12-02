@@ -61,7 +61,7 @@ export function AssistantAnswer({ answer, applyLink = false }: { answer: AskOut;
             <CitationList citations={part.citations} />
           </div>
         ))
-      ) : answer.answer ? (
+      ) : answer.answer && (answer.status !== "NOT_IN_DOCUMENTS" || answer.answer !== answer.support_message) ? (
         <p>{answer.answer}</p>
       ) : null}
       {answer.status === "NEEDS_DETAILS" && answer.missing_details.length > 0 ? (

@@ -12,6 +12,10 @@ class Settings(BaseServiceSettings):
     catalog_url: str = "http://catalog-service:8003"
     policy_url: str = "http://policy-service:8005"
     calculation_url: str = "http://premium-calculation-service:8004"
+    azure_storage_connection_string: SecretStr | None = None
+    azure_storage_container: str = "surakshahub-docs"
+    max_blob_bytes: int = Field(default=20_000_000, ge=1_000)
+    max_blob_count: int = Field(default=100, ge=1, le=1_000)
 
     # Answer generation. "anthropic" calls Claude; "extractive" returns the matching clauses
     # verbatim without an LLM (local dev / tests / outage fallback).

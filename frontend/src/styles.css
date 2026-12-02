@@ -54,6 +54,7 @@ a { color: var(--brand); }
 .trust-strip small { color: var(--muted); font-size: 0.75rem; }
 .plans-section { scroll-margin-top: 90px; }
 .section-heading, .page-heading { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1rem; }
+.button-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .section-heading h2, .page-heading h1 { margin: 0; }
 .section-heading p:not(.eyebrow), .page-heading p:not(.eyebrow) { margin: 0.4rem 0 0; }
 .result-count { color: var(--muted); font-size: 0.88rem; white-space: nowrap; padding-bottom: 0.4rem; }

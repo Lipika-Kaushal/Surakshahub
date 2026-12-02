@@ -33,11 +33,13 @@ describe("assistantApi", () => {
   it("hits clauses, reindex and consistency-check paths", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse(200, {})));
     vi.stubGlobal("fetch", fetchMock);
+    await assistantApi.syncBlobStorage();
     await assistantApi.clauses("doc-1");
     await assistantApi.reindex();
     await assistantApi.consistencyCheck({ product_id: "p-1" });
     const urls = fetchMock.mock.calls.map((c) => new URL(c[0] as string).pathname);
     expect(urls).toEqual([
+      "/api/v1/assistant/documents/sync-blob-storage",
       "/api/v1/assistant/documents/doc-1/clauses",
       "/api/v1/assistant/documents/reindex",
       "/api/v1/assistant/consistency-check",

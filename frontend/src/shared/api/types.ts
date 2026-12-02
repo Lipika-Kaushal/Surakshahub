@@ -262,6 +262,15 @@ export interface DocumentOut {
   created_at: string;
 }
 export type DocumentPage = Page<DocumentOut>;
+export interface SkippedBlob {
+  blob_name: string;
+  reason: string;
+}
+export interface BlobSyncOut {
+  imported: DocumentOut[];
+  unchanged_blobs: string[];
+  skipped_blobs: SkippedBlob[];
+}
 export interface ClauseOut {
   id: string;
   ordinal: number;
